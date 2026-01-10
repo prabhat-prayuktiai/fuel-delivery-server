@@ -1,6 +1,5 @@
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const mongoSanitize = require('express-mongo-sanitize');
 const xss = require('xss-clean');
 const hpp = require('hpp');
 
@@ -33,7 +32,6 @@ module.exports = {
   corsOptions,
   securityMiddleware: [
     helmet(), // Set security headers
-    mongoSanitize(), // Data sanitization against NoSQL query injection
     xss(), // Data sanitization against XSS
     hpp(), // Prevent parameter pollution
   ]

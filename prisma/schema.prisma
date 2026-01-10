@@ -1,0 +1,242 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums for strong typing where API strings are not required
+enum Role {
+  customer
+  admin
+  driver
+}
+
+enum DriverStatus {
+  available
+  busy
+  offline
+}
+
+enum FuelType {
+  diesel
+  petrol
+  cng
+}
+
+enum PaymentStatus {
+  pending
+  completed
+  failed
+  processing
+  refunded
+}
+
+enum PaymentMethod {
+  card
+  direct_upi
+  phonepe
+  cash
+}
+
+model User {
+  id                 Int      @id @default(autoincrement())
+  phoneNumber        String   @unique
+  isVerified         Boolean  @default(false)
+  hasPersonalDetails Boolean  @default(false)
+  role               Role     @default(customer)
+  createdAt          DateTime @default(now())
+
+  driverProfile   DriverProfile?
+  customerProfile CustomerProfile?
+  orders          Order[]
+  payments        Payment[]
+  pumpAdmins      PumpAdmin[]
+}
+
+model DriverProfile {
+  id             Int          @id @default(autoincrement())
+  userId         Int          @unique
+  user           User         @relation(fields: [userId], references: [id])
+  pumpId         Int
+  pump           Pump         @relation(fields: [pumpId], references: [id])
+  vehicleType    String
+  vehicleNumber  String
+  capacityLiters Int
+  currentLat     Float?
+  currentLng     Float?
+  status         DriverStatus @default(offline)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  orders      Order[]           @relation("DriverOrders")
+  assignments OrderAssignment[]
+}
+
+model FuelPrice {
+  id          Int      @id @default(autoincrement())
+  fuelType    FuelType
+  price       Decimal  @db.Decimal(10, 2)
+  isActive    Boolean  @default(true)
+  lastUpdated DateTime @default(now())
+  cityId      Int
+  city        City     @relation(fields: [cityId], references: [id])
+}
+
+model Order {
+  id               Int            @id @default(autoincrement())
+  orderId          String         @unique // public id e.g. REQ-...
+  userId           Int
+  user             User           @relation(fields: [userId], references: [id])
+  pumpId           Int?
+  pump             Pump?          @relation(fields: [pumpId], references: [id])
+  assignedDriverId Int?
+  assignedDriver   DriverProfile? @relation("DriverOrders", fields: [assignedDriverId], references: [id])
+  status           String // store exact spec strings
+  fuelType         FuelType
+  quantityLiters   Int
+  amount           Decimal        @db.Decimal(10, 2)
+  customerPhone    String?
+  deliveryAddress  Json?
+  createdAt        DateTime       @default(now())
+  deliveredAt      DateTime?
+  paymentMethod    PaymentMethod
+
+  payment       Payment?
+  statusHistory OrderStatusHistory[]
+  assignments   OrderAssignment[]
+}
+
+model Payment {
+  id                   Int           @id @default(autoincrement())
+  orderRefId           Int           @unique
+  order                Order         @relation(fields: [orderRefId], references: [id])
+  orderPublicId        String        @unique // mirrors Order.orderId for convenience
+  userId               Int
+  user                 User          @relation(fields: [userId], references: [id])
+  amount               Decimal       @db.Decimal(10, 2)
+  currency             String        @default("INR")
+  status               PaymentStatus
+  method               PaymentMethod
+  gatewayOrderId       String?
+  gatewayPaymentId     String?
+  gatewaySignature     String?
+  upiTransactionRef    String?
+  upiTransactionId     String?
+  upiDetails           Json?
+  upiResponse          Json?
+  phonepeTransactionId String?
+  phonepePaymentId     String?
+  phonepeDetails       Json?
+  phonepeResponse      Json?
+  message              String?
+  metadata             Json?
+  webhookResponse      Json?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  statusHistory PaymentStatusHistory[]
+}
+
+model PaymentStatusHistory {
+  id         Int      @id @default(autoincrement())
+  paymentId  Int
+  payment    Payment  @relation(fields: [paymentId], references: [id])
+  fromStatus String
+  toStatus   String
+  timestamp  DateTime @default(now())
+  source     String
+}
+
+model OrderStatusHistory {
+  id         Int      @id @default(autoincrement())
+  orderId    Int
+  order      Order    @relation(fields: [orderId], references: [id])
+  fromStatus String
+  toStatus   String
+  at         DateTime @default(now())
+  byUserId   Int?
+  note       String?
+}
+
+model OrderAssignment {
+  id         Int            @id @default(autoincrement())
+  orderId    Int
+  order      Order          @relation(fields: [orderId], references: [id])
+  pumpId     Int
+  pump       Pump           @relation(fields: [pumpId], references: [id])
+  driverId   Int?
+  driver     DriverProfile? @relation(fields: [driverId], references: [id])
+  assignedAt DateTime       @default(now())
+  acceptedAt DateTime?
+  rejectedAt DateTime?
+  reason     String?
+}
+
+model City {
+  id       Int         @id @default(autoincrement())
+  name     String
+  state    String
+  country  String
+  pincodes Pincode[]
+  pumps    Pump[]
+  prices   FuelPrice[]
+}
+
+model Pincode {
+  code     String  @id
+  cityId   Int
+  city     City    @relation(fields: [cityId], references: [id])
+  areaName String?
+  lat      Float?
+  lng      Float?
+
+  serviceAreas PumpServiceArea[]
+}
+
+model Pump {
+  id               Int     @id @default(autoincrement())
+  name             String
+  ownerDisplayName String?
+  cityId           Int
+  city             City    @relation(fields: [cityId], references: [id])
+  address          String?
+  pincode          String?
+  lat              Float?
+  lng              Float?
+  isActive         Boolean @default(true)
+
+  admins       PumpAdmin[]
+  serviceAreas PumpServiceArea[]
+  drivers      DriverProfile[]
+  orders       Order[]
+  assignments  OrderAssignment[]
+}
+
+model PumpAdmin {
+  pumpId Int
+  userId Int
+  pump   Pump @relation(fields: [pumpId], references: [id])
+  user   User @relation(fields: [userId], references: [id])
+
+  @@id([pumpId, userId])
+}
+
+model PumpServiceArea {
+  pumpId  Int
+  pincode String
+  pump    Pump    @relation(fields: [pumpId], references: [id])
+  pin     Pincode @relation(fields: [pincode], references: [code])
+
+  @@id([pumpId, pincode])
+}
+
+model CustomerProfile {
+  userId         Int     @id
+  user           User    @relation(fields: [userId], references: [id])
+  defaultCityId  Int?
+  defaultAddress Json?
+  gstin          String?
+}

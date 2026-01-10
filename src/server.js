@@ -1,12 +1,11 @@
 const express = require('express');
-const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const morgan = require('morgan');
 const authRoutes = require('./routes/auth');
-const orderRoutes = require('./routes/orders');
-const fuelPriceRoutes = require('./routes/fuelPrices');
-const paymentRoutes = require('./routes/payments');
 const { limiter, otpLimiter, corsOptions, securityMiddleware } = require('./middleware/security');
+const fuelPriceRoutes = require('./routes/fuelPrices');
+const orderRoutes = require('./routes/orders');
 
 // Load environment variables
 dotenv.config();
@@ -15,6 +14,11 @@ const app = express();
 
 // Security Middleware
 app.use(securityMiddleware);
+
+// Dev request logging
+if (process.env.NODE_ENV !== 'production') {
+  app.use(morgan('dev'));
+}
 
 // CORS
 app.use(cors(corsOptions));
@@ -26,18 +30,12 @@ app.use(express.json({ limit: '10kb' })); // Limit body size
 app.use('/api/', limiter);
 
 // Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/orders', orderRoutes);
+app.use('/api/auth', authRoutes); // send-otp, verify-otp, me
 app.use('/api/fuel-prices', fuelPriceRoutes);
-app.use('/api/payments', paymentRoutes);
+app.use('/api/orders', orderRoutes);
 
 // Apply OTP rate limiter to specific routes
 app.use('/api/auth/send-otp', otpLimiter);
-
-// MongoDB Connection
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/fuel-delivery')
-  .then(() => console.log('Connected to MongoDB'))
-  .catch((err) => console.error('MongoDB connection error:', err));
 
 // Error handling middleware
 app.use((err, req, res, next) => {

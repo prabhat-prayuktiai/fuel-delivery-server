@@ -1,51 +1,54 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
+const prisma = require('../lib/prisma');
 
-const protect = async (req, res, next) => {
+// Map DB role 'admin' to public API 'owner' where needed
+function mapPublicRole(dbRole) {
+  if (dbRole === 'admin') return 'owner';
+  return dbRole;
+}
+
+const pgProtect = async (req, res, next) => {
   try {
-    // 1) Check if token exists
     let token;
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
       token = req.headers.authorization.split(' ')[1];
     }
-
     if (!token) {
-      return res.status(401).json({ message: 'You are not logged in! Please log in to get access.' });
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
 
-    // 2) Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
 
-    // 3) Check if user still exists
-    const user = await User.findById(decoded.userId);
+    // Prefer user id in token; fallback to phone number bridge from legacy tokens
+    let user = null;
+    if (decoded.userId && typeof decoded.userId === 'number') {
+      user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+    }
+    if (!user && decoded.phoneNumber) {
+      user = await prisma.user.findUnique({ where: { phoneNumber: decoded.phoneNumber } });
+    }
     if (!user) {
-      return res.status(401).json({ message: 'The user belonging to this token no longer exists.' });
+      return res.status(401).json({ success: false, message: 'User not found' });
     }
 
-    // 4) Check if user changed password after the token was issued
-    if (user.passwordChangedAt && decoded.iat < user.passwordChangedAt.getTime() / 1000) {
-      return res.status(401).json({ message: 'User recently changed password! Please log in again.' });
-    }
-
-    // Grant access to protected route
-    req.user = user;
+    req.pgUser = user;
+    req.pgUserPublicRole = mapPublicRole(user.role);
     next();
-  } catch (error) {
-    res.status(401).json({ message: 'Invalid token. Please log in again!' });
+  } catch (err) {
+    return res.status(401).json({ success: false, message: 'Invalid token' });
   }
 };
 
-const restrictTo = (...roles) => {
+const restrictToRoles = (...roles) => {
   return (req, res, next) => {
-    // roles is an array ['admin', 'user']. role = 'user'
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ message: 'You do not have permission to perform this action' });
+    const role = req.pgUserPublicRole || 'customer';
+    if (!roles.includes(role)) {
+      return res.status(403).json({ success: false, message: 'Forbidden' });
     }
     next();
   };
 };
 
-module.exports = {
-  protect,
-  restrictTo
-}; 
+module.exports = { pgProtect, restrictToRoles };
+
+
