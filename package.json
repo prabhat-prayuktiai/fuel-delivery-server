@@ -10,7 +10,8 @@
     "prisma:format": "prisma format",
     "db:migrate": "prisma migrate dev --name init",
     "db:push": "prisma db push",
-    "db:seed": "node prisma/seed.js"
+    "db:seed": "node prisma/seed.js",
+    "db:clear-orders": "node prisma/clearOrders.js"
   },
   "keywords": [],
   "author": "",
